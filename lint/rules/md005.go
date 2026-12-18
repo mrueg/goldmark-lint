@@ -6,7 +6,6 @@ import (
 
 	"github.com/mrueg/goldmark-lint/lint"
 	"github.com/yuin/goldmark/v2/ast"
-	"github.com/yuin/goldmark/v2/text"
 )
 
 // MD005 checks that list items at the same nesting level use consistent indentation.
@@ -132,22 +131,8 @@ func (r MD005) Check(doc *lint.Document) []lint.Violation {
 			if !ok2 {
 				continue
 			}
-			seg, ok3 := listItemFirstSegment(li)
-			if !ok3 {
-				continue
-			}
-			lineIdx := doc.LineAt(seg.Start) - 1
-			if lineIdx < 0 || lineIdx >= len(doc.Lines) {
-				continue
-			}
-			line := doc.Lines[lineIdx]
-			// Compare where the markers sit, not how many spaces precede them,
-			// so that items introduced by a container prefix (a blockquote, or
-			// an enclosing list marker on the same line) line up correctly.
-			spaces := listMarkerColumn(line, columnOfOffset(doc.Source, seg.Start))
-			if spaces < 0 {
-				spaces = len(line) - len(strings.TrimLeft(line, " "))
-			}
+			lineIdx := doc.LineAt(li.Pos()) - 1
+			spaces := columnOfOffset(doc.Source, li.Pos())
 			if expectedIndent < 0 {
 				expectedIndent = spaces
 			} else if spaces != expectedIndent {
@@ -163,60 +148,6 @@ func (r MD005) Check(doc *lint.Document) []lint.Violation {
 	})
 
 	return violations
-}
-
-// listItemFirstSegment returns the first text segment of a list item, since
-// ListItem.Source() is empty in goldmark. Both tight and loose items hold
-// their text in a Paragraph.
-func listItemFirstSegment(item *ast.ListItem) (text.Segment, bool) {
-	for c := item.FirstChild(); c != nil; c = c.NextSibling() {
-		switch c.(type) {
-		case *ast.Paragraph:
-			if len(blockLines(c)) > 0 {
-				return blockLines(c)[0], true
-			}
-		}
-	}
-	return text.Segment{}, false
-}
-
-// listMarkerColumn returns the column at which the list marker introducing
-// contentCol sits on line, or -1 when no marker can be found.
-//
-// The marker's column, not the count of leading spaces, is what makes items
-// comparable: an item can be introduced by a container prefix rather than by
-// plain indentation. In a nested list written inside a blockquote inside an
-// outer list item, the first inner item's line starts with the outer marker
-// ("48. > 1. ...") while the next starts with spaces ("    > 2. ..."). Both
-// inner markers sit at the same column, so the items are siblings; counting
-// leading spaces would make them look inconsistent.
-func listMarkerColumn(line string, contentCol int) int {
-	j := contentCol - 1
-	if j >= len(line) {
-		j = len(line) - 1
-	}
-	// Step back over the whitespace between the marker and the content.
-	for j >= 0 && (line[j] == ' ' || line[j] == '\t') {
-		j--
-	}
-	if j < 0 {
-		return -1
-	}
-	switch line[j] {
-	case '-', '*', '+':
-		return j
-	case '.', ')':
-		// Walk back over the digits of an ordered marker such as "48.".
-		k := j - 1
-		for k >= 0 && line[k] >= '0' && line[k] <= '9' {
-			k--
-		}
-		if k == j-1 {
-			return -1 // separator with no digits before it
-		}
-		return k + 1
-	}
-	return -1
 }
 
 // columnOfOffset returns the 0-based column of byte offset within its source

@@ -92,66 +92,9 @@ func isBlockLevelBreaker(line string) bool {
 	return false
 }
 
-// firstBlockLine recursively walks the children of n to find the first
-// block-level node that has source line information, and returns its 1-based
-// line number. Returns 0 if none is found.
-func firstBlockLine(n ast.Node, doc *lint.Document) int {
-	if n == nil {
-		return 0
-	}
-	if isBlockNode(n) && len(blockLines(n)) > 0 {
-		return doc.LineAt(blockLines(n)[0].Start)
-	}
-	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
-		if line := firstBlockLine(c, doc); line > 0 {
-			return line
-		}
-	}
-	return 0
-}
-
-// isListMarkerOnlyLine reports whether line consists solely of a list marker
-// (with optional leading spaces but NO content after the marker). This covers
-// empty list items written as bare "- ", "* ", "+ " or "1." that have nothing
-// after the marker and may be followed by a nested list on the next line.
-var listMarkerOnlyRE = regexp.MustCompile(`^( *)(?:[-*+]|\d+[.)])[ \t]*$`)
-
-// listItemFirstLine returns the 1-based source line number of the first content
-// line of the given list item. The direct children of a ListItem are always
-// block-level nodes (Paragraph, nested List, etc.).
+// listItemFirstLine returns the 1-based line of the item's marker.
 func listItemFirstLine(item *ast.ListItem, doc *lint.Document) int {
-	child := item.FirstChild()
-	if child == nil {
-		// Empty item: only the marker is on the line.
-		if pos := item.Pos(); pos >= 0 {
-			return doc.LineAt(pos)
-		}
-		return 0
-	}
-	if len(blockLines(child)) > 0 {
-		return doc.LineAt(blockLines(child)[0].Start)
-	}
-
-	// Fallback: the first child has no line information (e.g. when the list
-	// item contains only a nested list with no preceding text).  Walk deeper
-	// to find the first block with lines.
-	deepLine := firstBlockLine(child, doc)
-	if deepLine <= 0 {
-		return 0
-	}
-
-	// If the line immediately before deepLine looks like a bare list marker
-	// (e.g. "-" or "- "), the outer list item's marker is on that line.
-	if deepLine >= 2 && deepLine-1 <= len(doc.Lines) {
-		prevLine := doc.Lines[deepLine-2] // 0-based
-		if listItemRE.MatchString(prevLine) || listMarkerOnlyRE.MatchString(prevLine) {
-			return deepLine - 1
-		}
-	}
-
-	// Otherwise the outer marker and the inner content share the same source
-	// line (e.g. "- - nested item").
-	return deepLine
+	return doc.LineAt(item.Pos())
 }
 
 // md032LeadingSpaces counts the number of leading space/tab characters in line.

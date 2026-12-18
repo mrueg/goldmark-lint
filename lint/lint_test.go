@@ -4152,3 +4152,35 @@ func TestMD034_URLRunEndsAtLinkSyntax(t *testing.T) {
 		t.Errorf("expected 2 violations, got %d: %v", len(v), v)
 	}
 }
+
+// TestListAndHeadingPositions covers list items and headings that have no
+// paragraph text of their own, which must still be located by their marker.
+func TestListAndHeadingPositions(t *testing.T) {
+	tests := []struct {
+		name  string
+		rule  lint.Rule
+		src   string
+		lines []int
+	}{
+		{"MD029 empty item", rules.MD029{}, "1. a\n2. b\n3.\n4. d\n", nil},
+		{"MD029 item starting with a fence", rules.MD029{}, "1. a\n2. ```text\n   x\n   ```\n\n3. c\n", nil},
+		{"MD029 misnumbered empty item", rules.MD029{}, "1. a\n2. b\n5.\n", []int{3}},
+		{"MD005 empty item", rules.MD005{}, "- a\n -\n- c\n", []int{2}},
+		{"MD005 item starting with a heading", rules.MD005{}, "- a\n\n - # b\n\n- c\n", []int{3}},
+		{"MD023 indented empty heading", rules.MD023{}, "text\n\n   #\n\ntext\n", []int{3}},
+		{"MD023 empty heading", rules.MD023{}, "text\n\n#\n\ntext\n", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := lintString(t, tt.rule, tt.src)
+			if len(v) != len(tt.lines) {
+				t.Fatalf("expected violations on lines %v, got %v", tt.lines, v)
+			}
+			for i, line := range tt.lines {
+				if v[i].Line != line {
+					t.Errorf("violation %d: expected line %d, got %v", i, line, v[i])
+				}
+			}
+		})
+	}
+}
