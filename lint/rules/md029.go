@@ -138,54 +138,13 @@ func (r MD029) Fix(source []byte) []byte {
 	return []byte(strings.Join(lines, "\n"))
 }
 
-// listItemFirstSeg returns the first text segment of a list item by recursively
-// searching the AST subtree, but NOT descending into sub-lists. This ensures we
-// get the segment of the item's own content (not nested list content).
-// Returns (segStart, ok).
-func listItemFirstSeg(li ast.Node) (int, bool) {
-	if len(blockLines(li)) > 0 {
-		return blockLines(li)[0].Start, true
+// listItemNumber returns the number of the ordered list marker at pos, or -1.
+func listItemNumber(source []byte, pos int) int {
+	end := pos
+	for end < len(source) && source[end] >= '0' && source[end] <= '9' {
+		end++
 	}
-	for c := li.FirstChild(); c != nil; c = c.NextSibling() {
-		// Skip sub-lists to avoid mixing up their item numbers with ours.
-		if _, isList := c.(*ast.List); isList {
-			continue
-		}
-		if len(blockLines(c)) > 0 {
-			return blockLines(c)[0].Start, true
-		}
-		// Recurse into non-list block children (e.g., blockquotes containing the item).
-		if s, ok := listItemFirstSeg(c); ok {
-			return s, true
-		}
-	}
-	return 0, false
-}
-
-// listItemNumFromSeg extracts the ordered list item number by scanning backward
-// in the source from segStart to find the "N." or "N)" marker on the same line.
-// Returns -1 if the number cannot be determined.
-func listItemNumFromSeg(source []byte, segStart int) int {
-	// Step back past the mandatory space after the separator.
-	i := segStart - 1
-	if i < 0 || source[i] != ' ' {
-		return -1
-	}
-	i--
-	// Skip the separator ('.' or ')').
-	if i < 0 || (source[i] != '.' && source[i] != ')') {
-		return -1
-	}
-	i--
-	// Collect digit(s).
-	end := i + 1 // exclusive end of digit run
-	for i >= 0 && source[i] >= '0' && source[i] <= '9' {
-		i--
-	}
-	if end == i+1 {
-		return -1 // no digits found
-	}
-	n, err := strconv.Atoi(string(source[i+1 : end]))
+	n, err := strconv.Atoi(string(source[pos:end]))
 	if err != nil {
 		return -1
 	}
@@ -280,36 +239,8 @@ func (r MD029) Check(doc *lint.Document) []lint.Violation {
 			if !ok2 {
 				continue
 			}
-			// Find the source line for this list item.
-			lineNum := -1
-			num := -1
-			if segStart, found := listItemFirstSeg(li); found {
-				lineNum = doc.LineAt(segStart)
-				// First try fast backward scan from the segment start.
-				num = listItemNumFromSeg(doc.Source, segStart)
-			}
-			// Fallback: parse the number from the raw source line using regex.
-			// This handles cases where segStart is inside a blockquote
-			// (e.g. "> 1. item") and the backward scan can't find the number.
-			if num < 0 && lineNum >= 1 && lineNum <= len(doc.Lines) {
-				line := doc.Lines[lineNum-1]
-				// Strip blockquote prefixes before matching.
-				for {
-					stripped := strings.TrimLeft(line, " ")
-					if len(stripped) == 0 || stripped[0] != '>' {
-						break
-					}
-					line = stripped[1:]
-					if len(line) > 0 && line[0] == ' ' {
-						line = line[1:]
-					}
-				}
-				if m := orderedItemRE.FindStringSubmatch(line); m != nil {
-					if n2, err := strconv.Atoi(m[2]); err == nil {
-						num = n2
-					}
-				}
-			}
+			lineNum := doc.LineAt(li.Pos())
+			num := listItemNumber(doc.Source, li.Pos())
 			if lineNum <= 0 || num < 0 {
 				// Cannot determine line or number; skip to avoid false positives.
 				continue

@@ -155,10 +155,7 @@ func fencedCodeBlockLine(n *ast.CodeBlock, doc *lint.Document) int {
 // headingSourceLine returns the 1-based line number of a heading node in source
 // using the first content segment, or 0 if no line information is available.
 func headingSourceLine(h *ast.Heading, doc *lint.Document) int {
-	if len(blockLines(h)) == 0 {
-		return 0
-	}
-	return doc.LineAt(blockLines(h)[0].Start)
+	return nodeLine(h, doc)
 }
 
 // fencedCodeBlockMask returns a bool slice with true for each line that is
@@ -592,45 +589,20 @@ func astHeadingMask(doc *lint.Document) []bool {
 func astTableMask(doc *lint.Document) []bool {
 	mask := make([]bool, len(doc.Lines))
 	_ = ast.Walk(doc.AST, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		if !entering {
+		if !entering || n.Kind() != extast.KindTable {
 			return ast.WalkContinue, nil
 		}
-		if n.Kind() != extast.KindTable {
-			return ast.WalkContinue, nil
-		}
-		// Collect the first and last 1-based line numbers from all Text descendants.
-		first, last := -1, -1
-		_ = ast.Walk(n, func(child ast.Node, childEntering bool) (ast.WalkStatus, error) {
-			if !childEntering {
-				return ast.WalkContinue, nil
-			}
-			if txt, ok := child.(*ast.Text); ok {
-				ln := doc.LineAt(textSeg(txt).Start)
-				if first == -1 || ln < first {
-					first = ln
-				}
-				if ln > last {
-					last = ln
-				}
-			}
-			return ast.WalkContinue, nil
-		})
-		if first == -1 {
-			return ast.WalkContinue, nil
-		}
-		// The delimiter row is always the line immediately after the header row.
-		// Ensure we mark at least header + delimiter (first and first+1 in 1-indexed).
-		end := last
-		if end < first+1 {
-			end = first + 1
-		}
-		// Mark all table lines (convert from 1-indexed to 0-indexed).
-		for lineIdx := first - 1; lineIdx <= end-1; lineIdx++ {
-			if lineIdx >= 0 && lineIdx < len(mask) {
-				mask[lineIdx] = true
+		first := doc.LineAt(n.Pos()) - 1
+		last := first + 1 // delimiter row
+		if body := n.LastChild(); body != nil && body.Kind() == extast.KindTableBody {
+			if row := body.LastChild(); row != nil {
+				last = doc.LineAt(row.Pos()) - 1
 			}
 		}
-		return ast.WalkContinue, nil
+		for i := first; i <= last && i < len(mask); i++ {
+			mask[i] = true
+		}
+		return ast.WalkSkipChildren, nil
 	})
 	return mask
 }
