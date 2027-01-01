@@ -28,7 +28,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: .go-version
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@v10
       # Belt and braces: golangci-lint reports formatting drift via the
       # formatters section of .golangci.yml, but this step names the offending
       # files and shows the diff directly in the log.
